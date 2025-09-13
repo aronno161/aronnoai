@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aronno AI - Book Writer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&family=Fira+Code&display=swap" rel="stylesheet">
+    
+    <!-- --- ADDING THE CONVERSION LIBRARIES --- -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.0/FileSaver.min.js"></script>
+    <!-- We need this for the AI connection -->
+    <script type="module">
+        import { GoogleGenerativeAI } from "https://esm.run/@google/generative-ai";
+        window.GoogleGenerativeAI = GoogleGenerativeAI;
+    </script>
+
+    <style>
+        :root {
+            --primary-color: #4a90e2;
+            --secondary-color: #50e3c2;
+            --accent-color: #f39c12;
+            --pdf-color: #e74c3c;
+            --background-color: #f8f9fa;
+            --surface-color: #ffffff;
+            --text-color: #2c3e50;
+            --subtle-text-color: #8492a6;
+            --border-color: #e2e8f0;
+            --error-color: #e74c3c;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--background-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            margin: 0;
+            padding: 2rem;
+        }
+
+        .container {
+            max-width: 960px;
+            margin: 0 auto;
+            background: var(--surface-color);
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.07);
+            overflow: hidden;
+        }
+
+        header {
+            text-align: center;
+            padding: 2.5rem 2rem;
+            background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+            color: white;
+        }
+
+        header h1 { font-size: 2.8rem; font-weight: 700; margin: 0; letter-spacing: -1px; }
+        header p { font-size: 1.1rem; opacity: 0.9; margin-top: 0.5rem; }
+        main { padding: 2.5rem; }
+        
+        fieldset { border: 1px solid var(--border-color); border-radius: 8px; padding: 1.5rem; }
+        fieldset:disabled { opacity: 0.6; }
+        legend { font-weight: 500; padding: 0 0.5rem; color: var(--primary-color); }
+
+        .form-section { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1.5rem; }
+        .form-group { display: flex; flex-direction: column; }
+        label { font-weight: 500; margin-bottom: 0.5rem; font-size: 0.9rem; }
+
+        input, select, textarea {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            font-size: 1rem;
+            box-sizing: border-box;
+            transition: border-color 0.3s, box-shadow 0.3s;
+            background-color: #fdfdfd;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(74, 144, 226, 0.2);
+            outline: none;
+        }
+        
+        #bookPrompt { font-family: 'Fira Code', monospace; font-size: 0.95rem; resize: vertical; min-height: 150px; }
+        .full-width { grid-column: 1 / -1; }
+        
+        .status-panel { text-align: center; margin: 2rem 0; padding: 1rem; background-color: #eaf4ff; border-radius: 8px; color: var(--primary-color); }
+        .actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; margin-top: 1rem; }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            background: var(--primary-color);
+            color: white;
+            padding: 0.8rem 1.8rem;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .btn:hover { transform: translateY(-3px); box-shadow: 0 6px 20px rgba(0,0,0,0.15); }
+        .btn:disabled { background-color: #bdc3c7; cursor: not-allowed; transform: none; box-shadow: none; }
+
+        .btn-next { background: var(--accent-color); }
+        .btn-download { background: var(--secondary-color); }
+        .btn-pdf { background: var(--pdf-color); }
+        
+        .error-message { color: var(--error-color); font-weight: 500; margin-top: 1rem; text-align: center; }
+
+        .loader-container { display: none; text-align: center; color: var(--subtle-text-color); }
+        .spinner { width: 40px; height: 40px; border: 4px solid var(--border-color); border-top-color: var(--primary-color); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 1rem; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        #book-output { margin-top: 1rem; border-top: 1px solid var(--border-color); padding-top: 2rem; }
+        #book-output-content { background-color: #fdfdfd; border: 1px solid var(--border-color); border-radius: 8px; padding: 2rem; min-height: 100px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header><h1>Aronno AI</h1><p>Your AI-Powered Kindle Book Writing Assistant</p></header>
+        <main>
+            <fieldset id="setup-fieldset">
+                <legend>1. Book Setup</legend>
+                <div class="form-section">
+                    <div class="form-group"><label for="bookTitle">Book Title</label><input type="text" id="bookTitle" placeholder="e.g., The Crimson Cipher"></div>
+                    <div class="form-group"><label for="authorName">Author Name</label><input type="text" id="authorName" placeholder="e.g., Alex Rivera"></div>
+                    <div class="form-group"><label for="bookGenre">Book Genre</label><select id="bookGenre"><option value="Science Fiction">Science Fiction</option><option value="Fantasy">Fantasy</option><option value="Mystery">Mystery</option><option value="Romance">Romance</option><option value="Horror">Horror</option><option value="Non-Fiction">Non-Fiction</option><option value="Thriller">Thriller</option></select></div>
+                    <div class="form-group"><label for="bookType">Book Type</label><select id="bookType"><option value="a complete novel with multiple chapters">Novel</option><option value="a short story">Short Story</option><option value="a non-fiction guide">Non-Fiction Guide</option></select></div>
+                    <div class="form-group"><label for="chapterCount">Total Chapters</label><input type="number" id="chapterCount" placeholder="e.g., 10" min="1" step="1"></div>
+                    <div class="form-group"><label for="wordCount">Total Word Count</label><input type="number" id="wordCount" placeholder="e.g., 50000" min="100" step="100"></div>
+                    <div class="form-group full-width"><label for="bookPrompt">Detailed Plot / Book Summary</label><textarea id="bookPrompt" placeholder="Describe your book in detail..."></textarea></div>
+                </div>
+            </fieldset>
+
+            <div class="status-panel" id="status-panel" style="display: none;">
+                <p id="status-message">Status will appear here.</p>
+                <div class="actions">
+                    <button id="nextChapterBtn" class="btn btn-next" style="display: none;">Generate Next Chapter</button>
+                    <button id="downloadBtn" class="btn btn-download" disabled>Download HTML</button>
+                    <button id="downloadPdfBtn" class="btn btn-pdf" disabled>Download PDF</button>
+                </div>
+            </div>
+
+            <div class="actions" id="start-action"><button id="startBtn" class="btn">Start Writing Book</button></div>
+            
+            <p class="error-message" id="error-message" style="display: none;"></p>
+
+            <div class="loader-container" id="loader"><div class="spinner"></div><p id="loader-message">Aronno AI is writing...</p></div>
+            <div id="book-output"><div id="book-output-content"><p style="color: var(--subtle-text-color);">Your generated book will appear here.</p></div></div>
+        </main>
+    </div>
+
+    <script>
+        window.onload = () => {
+            const API_KEY = 'AIzaSyAwkY1AWintWQyWj0ut5YsAM33O92SPCEo';
+
+            const startBtn = document.getElementById('startBtn');
+            const nextChapterBtn = document.getElementById('nextChapterBtn');
+            const downloadBtn = document.getElementById('downloadBtn');
+            const downloadPdfBtn = document.getElementById('downloadPdfBtn');
+            const bookOutputContent = document.getElementById('book-output-content');
+            const loader = document.getElementById('loader');
+            const loaderMessage = document.getElementById('loader-message');
+            const setupFieldset = document.getElementById('setup-fieldset');
+            const statusPanel = document.getElementById('status-panel');
+            const statusMessage = document.getElementById('status-message');
+            const startActionPanel = document.getElementById('start-action');
+            const errorMessageElement = document.getElementById('error-message');
+
+            let currentChapter = 0;
+            let totalChapters = 0;
+            let bookData = {};
+            let bookSoFarHTML = '';
+            let cooldownInterval;
+
+            startBtn.addEventListener('click', handleStartGeneration);
+            nextChapterBtn.addEventListener('click', handleNextChapter);
+            downloadBtn.addEventListener('click', handleDownloadHTML);
+            downloadPdfBtn.addEventListener('click', handleDownloadPDF);
+
+            function handleStartGeneration() {
+                bookData = {
+                    title: document.getElementById('bookTitle').value,
+                    author: document.getElementById('authorName').value,
+                    genre: document.getElementById('bookGenre').value,
+                    wordCount: document.getElementById('wordCount').value,
+                    chapterCount: document.getElementById('chapterCount').value,
+                    bookType: document.getElementById('bookType').value,
+                    promptText: document.getElementById('bookPrompt').value,
+                };
+                totalChapters = parseInt(bookData.chapterCount, 10);
+                if (Object.values(bookData).some(val => !val)) { alert('Please fill in all fields in the Book Setup section.'); return; }
+                currentChapter = 1;
+                generateChapter();
+            }
+
+            function handleNextChapter() { if (currentChapter < totalChapters) { currentChapter++; generateChapter(); } }
+
+            async function generateChapter() {
+                if (API_KEY === 'PASTE_YOUR_SECRET_API_KEY_HERE') { alert('Please add your Google AI Studio API Key to the script file first.'); return; }
+                if (typeof window.GoogleGenerativeAI === 'undefined') { alert('The Google AI library is still loading. Please wait a moment and try again.'); return; }
+                
+                setLoadingState(true, 'Aronno AI is writing...');
+                errorMessageElement.style.display = 'none'; // Hide previous errors
+                
+                const prompt = (currentChapter === 1) ? createInitialPrompt() : createContinuationPrompt();
+
+                try {
+                    const { GoogleGenerativeAI } = window;
+                    const genAI = new GoogleGenerativeAI(API_KEY);
+                    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash-latest" });
+                    const result = await model.generateContent(prompt);
+                    const response = await result.response;
+                    
+                    if (!response.text) { // Handle safety rejections
+                        throw new Error('SAFETY_REJECTION');
+                    }
+                    
+                    const cleanHtml = response.text().replace(/^```html\n|```$/g, '').trim();
+                    updateBookContent(cleanHtml);
+                    updateUI(true); // Success
+                } catch (error) {
+                    console.error("API or Generation Error:", error);
+                    handleAPIError(error); // Call the new error handler
+                    updateUI(false); // Failure
+                } finally {
+                    setLoadingState(false);
+                }
+            }
+            
+            // --- NEW: GRANULAR ERROR HANDLING ---
+            function handleAPIError(error) {
+                let message = 'An unknown error occurred. Please check the browser console.';
+                // Google API often puts status in a nested object or the message string
+                const errorString = error.toString();
+
+                if (errorString.includes('429')) {
+                    message = 'API Rate Limit Exceeded (Error 429). Please wait for the cooldown to finish before trying again.';
+                } else if (errorString.includes('400')) {
+                    message = 'Invalid Request (Error 400). Your detailed prompt might be too long. Please try shortening it.';
+                } else if (errorString.includes('403')) {
+                    message = 'Authentication Error (Error 403). Please verify your API Key is correct and active.';
+                } else if (error.message === 'SAFETY_REJECTION' || errorString.includes('SAFETY')) {
+                    message = 'The prompt was blocked due to safety concerns. Please modify your prompt to comply with content policies.';
+                }
+                
+                errorMessageElement.textContent = message;
+                errorMessageElement.style.display = 'block';
+            }
+            
+            function createInitialPrompt() { return `You are Aronno AI, a world-class book writing assistant. START writing a book. - Write ONLY the complete Chapter 1. The chapter length should be suitable for a ${bookData.chapterCount}-chapter book with a total word count of ${bookData.wordCount}. - The output must be formatted in clean HTML. Use <h1> for the book title, <h2> for the author name, and <h3> for chapter titles. Use <p> for paragraphs. - Do not include any text outside this HTML structure. BOOK DETAILS: Title idea: "${bookData.title}", Author: "${bookData.author}", Genre: "${bookData.genre}", Total Chapters: "${bookData.chapterCount}", Total Words: "${bookData.wordCount}", Plot Summary: "${bookData.promptText}" Begin writing the book now.`; }
+            function createContinuationPrompt() { const context = getContextFromHTML(bookSoFarHTML); return `You are Aronno AI, a world-class book writing assistant. CONTINUE a book you started. - Write ONLY the complete Chapter ${currentChapter}. - Ensure it logically follows the previous chapter. - The output must be ONLY the HTML for the new chapter. Start with <h3> for the chapter title. - Do not repeat the book title or author. ORIGINAL BOOK DETAILS: Title: "${bookData.title}", Plot Summary: "${bookData.promptText}" CONTEXT FROM THE END OF THE PREVIOUS CHAPTER: "${context}" Now, write Chapter ${currentChapter}.`; }
+            
+            function setLoadingState(isLoading, message = 'Loading...') {
+                loader.style.display = isLoading ? 'block' : 'none';
+                loaderMessage.textContent = message;
+                [startBtn, nextChapterBtn, downloadBtn, downloadPdfBtn].forEach(btn => btn.disabled = isLoading);
+            }
+
+            function updateBookContent(newHtml) { bookOutputContent.innerHTML = (currentChapter === 1) ? newHtml : bookOutputContent.innerHTML + newHtml; bookSoFarHTML = bookOutputContent.innerHTML; }
+            
+            function updateUI(isSuccess) {
+                // This function now handles both success and failure states
+                if (currentChapter === 1 && !isSuccess) {
+                    // If the first chapter fails, re-enable the form to allow changes
+                    setupFieldset.disabled = false;
+                    return; // Stop here
+                }
+
+                setupFieldset.disabled = true;
+                startActionPanel.style.display = 'none';
+                statusPanel.style.display = 'block';
+                
+                if (isSuccess) {
+                    [downloadBtn, downloadPdfBtn].forEach(btn => btn.disabled = false);
+                }
+
+                if (currentChapter >= totalChapters) {
+                    statusMessage.textContent = `Book Complete! All ${totalChapters} chapters have been generated.`;
+                    nextChapterBtn.style.display = 'none';
+                } else {
+                    statusMessage.textContent = isSuccess ? `Chapter ${currentChapter} generated. Preparing for the next chapter.` : `Ready to try again.`;
+                    nextChapterBtn.style.display = 'inline-flex';
+                    startCooldown();
+                }
+            }
+
+            function startCooldown() {
+                clearInterval(cooldownInterval);
+                let secondsLeft = 10;
+                nextChapterBtn.disabled = true;
+                nextChapterBtn.textContent = `Next attempt in ${secondsLeft}s...`;
+                cooldownInterval = setInterval(() => {
+                    secondsLeft--;
+                    if (secondsLeft > 0) {
+                        nextChapterBtn.textContent = `Next attempt in ${secondsLeft}s...`;
+                    } else {
+                        clearInterval(cooldownInterval);
+                        nextChapterBtn.disabled = false;
+                        nextChapterBtn.textContent = `Generate Chapter ${currentChapter + 1}`;
+                    }
+                }, 1000);
+            }
+            
+            function getContextFromHTML(html) { const tempDiv = document.createElement('div'); tempDiv.innerHTML = html; return (tempDiv.textContent || tempDiv.innerText || "").slice(-1000); }
+            
+            function handleDownloadHTML() {
+                const title = bookData.title || 'MyAronnoAIBook';
+                const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${title}</title><style>body{font-family:Georgia,serif}h1,h2,h3{text-align:center}p{text-indent:1.5em;margin:0 0 1em 0}</style></head><body>${bookSoFarHTML}</body></html>`;
+                const blob = new Blob([html], { type: 'text/html' });
+                saveAs(blob, `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.html`);
+            }
+
+            function handleDownloadPDF() {
+                setLoadingState(true, 'Generating PDF... This may take a moment.');
+                const element = document.getElementById('book-output-content');
+                const title = bookData.title || 'MyAronnoAIBook';
+                const filename = `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.pdf`;
+                const opt = { margin: 0.5, filename: filename, image: { type: 'jpeg', quality: 0.98 }, html2canvas: { scale: 2 }, jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' } };
+                html2pdf().set(opt).from(element).save().then(() => setLoadingState(false));
+            }
+        };
+    </script>
+</body>
+</html>
